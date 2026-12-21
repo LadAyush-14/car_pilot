@@ -1,0 +1,86 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Public Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Refined Automotive Dealership Palette: Carbon Graphite + Warm Alabaster */
+  --color-slate-50: #f4f3ef;
+  --color-slate-100: #eceae3;
+  --color-slate-200: #dddad0;
+  --color-slate-300: #c7c3b8;
+  --color-slate-400: #8d8b84;
+  --color-slate-500: #65635d;
+  --color-slate-600: #4b4a45;
+  --color-slate-700: #343431;
+  --color-slate-800: #23262a;
+  --color-slate-900: #15181c;
+  --color-slate-950: #0c0e11;
+
+  /* Primary Brand Accent: Deep Racing Teal / Petrol */
+  --color-blue-50: #edf8f6;
+  --color-blue-100: #d2f0eb;
+  --color-blue-200: #a6e1d8;
+  --color-blue-300: #6ecbc0;
+  --color-blue-400: #38b2a6;
+  --color-blue-500: #179186;
+  --color-blue-600: #0f766e;
+  --color-blue-700: #0f766e;
+  --color-blue-800: #115e59;
+  --color-blue-900: #134e4a;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    color: #15181c;
+    background-color: #f4f3ef;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+  }
+
+  button:not(:disabled),
+  select:not(:disabled),
+  a[href] {
+    cursor: pointer;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea {
+    transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):focus,
+  select:focus,
+  textarea:focus {
+    border-color: var(--color-blue-600);
+    outline: none;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-blue-600) 15%, transparent);
+  }
+
+  input[type="checkbox"],
+  input[type="radio"] {
+    accent-color: var(--color-blue-700);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

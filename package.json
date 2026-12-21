@@ -1,0 +1,65 @@
+{
+  "name": "motorledger-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "MotorLedger Desktop — Pre-owned Car Dealership Operations & Margin GST Ledger",
+  "main": "electron/dist/main.js",
+  "workspaces": [
+    "shared",
+    "backend",
+    "frontend",
+    "electron"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,UI,ELEC -c blue,green,magenta \"npm run dev --workspace=backend\" \"npm run dev --workspace=frontend\" \"wait-on http://127.0.0.1:5173 && npm run dev --workspace=electron\"",
+    "build": "npm run build --workspace=shared && npm run build --workspace=backend && npm run build --workspace=frontend && npm run build --workspace=electron",
+    "dist": "npm run build && electron-builder",
+    "prisma:generate": "npm run prisma:generate --workspace=backend",
+    "prisma:migrate": "npm run prisma:migrate --workspace=backend",
+    "prisma:seed": "npm run prisma:seed --workspace=backend",
+    "test": "npm run test --workspace=backend",
+    "typecheck": "npm run typecheck --workspace=shared && npm run typecheck --workspace=backend && npm run typecheck --workspace=frontend && npm run typecheck --workspace=electron"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.8.2",
+    "wait-on": "^8.0.3"
+  },
+  "build": {
+    "appId": "in.motorledger.desktop",
+    "productName": "MotorLedger Desktop",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "electron/dist/**/*",
+      "frontend/dist/**/*",
+      "backend/dist/**/*",
+      "backend/prisma/**/*",
+      "backend/package.json",
+      "shared/dist/**/*",
+      "shared/package.json",
+      "node_modules/.prisma/**/*",
+      "node_modules/@prisma/client/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": ".env.example",
+        "to": ".env.example"
+      }
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ]
+    }
+  }
+}

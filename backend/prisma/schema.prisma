@@ -1,0 +1,567 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ---------------------------------------------------------------------------
+// 1. Dealership Profile, Staff, Auth Sessions & Atomic Sequences
+// ---------------------------------------------------------------------------
+
+model DealershipProfile {
+  id             String   @id @default(cuid())
+  name           String
+  gstin          String
+  address        String
+  phone          String
+  defaultGstRate Decimal  @default(18.00) @map("default_gst_rate") @db.Decimal(5, 2)
+  isDeleted      Boolean  @default(false) @map("is_deleted")
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  approvers Approver[]
+
+  @@map("dealership_profile")
+}
+
+model Approver {
+  id          String            @id @default(cuid())
+  profileId   String            @map("profile_id")
+  staffUserId String?           @map("staff_user_id")
+  name        String
+  isActive    Boolean           @default(true) @map("is_active")
+  isDeleted   Boolean           @default(false) @map("is_deleted")
+  deletedAt   DateTime?         @map("deleted_at")
+  createdAt   DateTime          @default(now()) @map("created_at")
+  updatedAt   DateTime          @updatedAt @map("updated_at")
+
+  profile   DealershipProfile @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  staffUser StaffUser?        @relation(fields: [staffUserId], references: [id], onDelete: SetNull)
+
+  @@index([profileId, isActive, isDeleted])
+  @@map("approvers")
+}
+
+model StaffUser {
+  id                   String    @id @default(cuid())
+  userId               String    @unique @map("user_id")
+  name                 String
+  email                String    @unique
+  phone                String
+  role                 String    // 'Admin' | 'Employee'
+  accessScope          String    @map("access_scope") // 'Full Admin' | 'Employee Entry'
+  branch               String
+  passwordHash         String    @map("password_hash")
+  status               String    @default("Active") // 'Active' | 'Suspended'
+  canApproveSalesReady Boolean   @default(false) @map("can_approve_sales_ready")
+  isDeleted            Boolean   @default(false) @map("is_deleted")
+  deletedAt            DateTime? @map("deleted_at")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  sessions  Session[]
+  approvers Approver[]
+
+  @@index([status, isDeleted])
+  @@map("staff_users")
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  staffId   String   @map("staff_id")
+  tokenHash String   @unique @map("token_hash")
+  expiresAt DateTime @map("expires_at")
+  revokedAt DateTime? @map("revoked_at")
+  userAgent String?  @map("user_agent")
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  staff StaffUser @relation(fields: [staffId], references: [id], onDelete: Cascade)
+
+  @@index([staffId, expiresAt])
+  @@map("sessions")
+}
+
+model Sequence {
+  id        String   @id @default(cuid())
+  prefix    String   // 'VCH' | 'INV' | 'RF'
+  year      Int
+  lastValue Int      @default(0) @map("last_value")
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@unique([prefix, year])
+  @@map("sequences")
+}
+
+// ---------------------------------------------------------------------------
+// 2. Stored Files (Local disk metadata only; never base64 in DB)
+// ---------------------------------------------------------------------------
+
+model StoredFile {
+  id           String    @id @default(cuid())
+  originalName String    @map("original_name")
+  storedName   String    @map("stored_name")
+  relativePath String    @map("relative_path")
+  mimeType     String    @map("mime_type")
+  sizeBytes    Int       @map("size_bytes")
+  entityType   String    @map("entity_type") // 'vehicle_photo' | 'vehicle_doc' | 'transfer_paper' | 'deal_transfer' | 'reference' | 'rto' | 'insurance'
+  entityId     String?   @map("entity_id")
+  uploadedBy   String?   @map("uploaded_by")
+  isDeleted    Boolean   @default(false) @map("is_deleted")
+  deletedAt    DateTime? @map("deleted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  vehiclePhotoFor       Vehicle[]                @relation("VehiclePhoto")
+  ownerTransferPapers   OwnerTransferPaper[]     @relation("TransferPaperFile")
+  vehicleDocuments      VehicleDocument[]        @relation("VehicleDocFile")
+  buyerTransfers        BuyerOwnershipTransfer[] @relation("BuyerTransferFile")
+  referenceRecords      ReferenceRecord[]        @relation("ReferenceFile")
+  rtoWorkItems          RtoWorkItem[]            @relation("RtoFile")
+  insuranceWorkItems    InsuranceWorkItem[]      @relation("InsuranceFile")
+
+  @@index([entityType, entityId, isDeleted])
+  @@map("stored_files")
+}
+
+// ---------------------------------------------------------------------------
+// 3. Agents & Vehicles (Purchase Sourcing, Owners, Docs, Outgoing Payments)
+// ---------------------------------------------------------------------------
+
+model Agent {
+  id                    String    @id @default(cuid())
+  name                  String
+  agencyName            String    @map("agency_name")
+  phone                 String
+  city                  String
+  pan                   String
+  defaultCommissionNote String    @default("") @map("default_commission_note")
+  isDeleted             Boolean   @default(false) @map("is_deleted")
+  deletedAt             DateTime? @map("deleted_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  vehicles Vehicle[]
+
+  @@index([isDeleted, name])
+  @@map("agents")
+}
+
+model Vehicle {
+  id                        String    @id @default(cuid())
+  carNumber                 String    @map("car_number")
+  make                      String
+  model                     String
+  variant                   String
+  year                      Int
+  fuelType                  String    @map("fuel_type")
+  color                     String
+  odometerKm                Int       @map("odometer_km")
+  isHypothecated            Boolean   @default(false) @map("is_hypothecated")
+  purchaseDate              DateTime  @map("purchase_date")
+  purchasePrice             Decimal   @map("purchase_price") @db.Decimal(14, 2)
+  purchaseSource            String    @map("purchase_source") // 'direct' | 'agent'
+  agentId                   String?   @map("agent_id")
+  agentCommission           Decimal   @default(0.00) @map("agent_commission") @db.Decimal(14, 2)
+  agentCommissionPaid       Boolean   @default(false) @map("agent_commission_paid")
+  agentCommissionVoucherNo  String?   @map("agent_commission_voucher_no")
+  photoFileId               String?   @map("photo_file_id")
+  stage                     String    @default("purchased") // 'purchased' | 'refurbishment' | 'sales_ready' | 'sold'
+  approvalStatus            String    @default("not_submitted") @map("approval_status") // 'not_submitted' | 'pending_approval' | 'approved'
+  approvedBy                String?   @map("approved_by")
+  approvedAt                DateTime? @map("approved_at")
+  approvalNotes             String?   @map("approval_notes")
+  targetSellingPrice        Decimal   @default(0.00) @map("target_selling_price") @db.Decimal(14, 2)
+  isDeleted                 Boolean   @default(false) @map("is_deleted")
+  deletedAt                 DateTime? @map("deleted_at")
+  createdAt                 DateTime  @default(now()) @map("created_at")
+  updatedAt                 DateTime  @updatedAt @map("updated_at")
+
+  agent               Agent?                  @relation(fields: [agentId], references: [id], onDelete: SetNull)
+  photoFile           StoredFile?             @relation("VehiclePhoto", fields: [photoFileId], references: [id], onDelete: SetNull)
+  owners              VehicleOwner[]
+  documents           VehicleDocument[]
+  outgoingPayments    OutgoingPayment[]
+  refurbishments      RefurbishmentEntry[]
+  generalVouchers     GeneralExpenseVoucher[]
+  leadInterests       LeadInterestedVehicle[]
+  deals               FinalDeal[]
+  referenceRecords    ReferenceRecord[]
+  rtoWorkItems        RtoWorkItem[]
+  insuranceWorkItems  InsuranceWorkItem[]
+
+  @@index([carNumber, isDeleted])
+  @@index([stage, isDeleted])
+  @@index([stage, approvalStatus, isDeleted])
+  @@map("vehicles")
+}
+
+model VehicleOwner {
+  id         String    @id @default(cuid())
+  vehicleId  String    @map("vehicle_id")
+  ownerOrder Int       @map("owner_order") // 1 = 1st Owner, 2 = 2nd Owner, 3 = 3rd, 4+...
+  name       String
+  contact    String
+  pan        String
+  aadhaar    String
+  address    String
+  isDeleted  Boolean   @default(false) @map("is_deleted")
+  deletedAt  DateTime? @map("deleted_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+  updatedAt  DateTime  @updatedAt @map("updated_at")
+
+  vehicle       Vehicle             @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  transferPaper OwnerTransferPaper?
+
+  @@index([vehicleId, ownerOrder, isDeleted])
+  @@map("vehicle_owners")
+}
+
+model OwnerTransferPaper {
+  id           String    @id @default(cuid())
+  ownerId      String    @unique @map("owner_id")
+  status       String    @default("pending") // 'received' | 'pending'
+  referenceNo  String    @default("") @map("reference_no")
+  transferDate String    @default("") @map("transfer_date")
+  notes        String    @default("")
+  fileId       String?   @map("file_id")
+  isDeleted    Boolean   @default(false) @map("is_deleted")
+  deletedAt    DateTime? @map("deleted_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  owner VehicleOwner @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  file  StoredFile?  @relation("TransferPaperFile", fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@map("owner_transfer_papers")
+}
+
+model VehicleDocument {
+  id        String    @id @default(cuid())
+  vehicleId String    @map("vehicle_id")
+  docType   String    @map("doc_type") // 'rcBook' | 'insurance' | 'puc' | 'bankNoc' | 'form35' | 'rtoSet'
+  status    String    @default("pending") // 'received' | 'pending'
+  fileId    String?   @map("file_id")
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  vehicle Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  file    StoredFile? @relation("VehicleDocFile", fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@unique([vehicleId, docType])
+  @@index([vehicleId, status, isDeleted])
+  @@map("vehicle_documents")
+}
+
+model OutgoingPayment {
+  id          String    @id @default(cuid())
+  vehicleId   String    @map("vehicle_id")
+  stageLabel  String    @map("stage_label")
+  amount      Decimal   @db.Decimal(14, 2)
+  paymentDate DateTime  @map("payment_date")
+  mode        String    // 'Cash' | 'Cheque'
+  bankName    String    @default("") @map("bank_name")
+  referenceNo String    @default("") @map("reference_no")
+  notes       String?
+  isDeleted   Boolean   @default(false) @map("is_deleted")
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, isDeleted])
+  @@map("outgoing_payments")
+}
+
+// ---------------------------------------------------------------------------
+// 4. Refurbishment & General Expense Vouchers
+// ---------------------------------------------------------------------------
+
+model RefurbishmentEntry {
+  id                    String    @id @default(cuid())
+  vehicleId             String    @map("vehicle_id")
+  voucherNo             String    @unique @map("voucher_no")
+  category              String
+  amount                Decimal   @db.Decimal(14, 2)
+  entryDate             DateTime  @map("entry_date")
+  isOutsideRepair       Boolean   @default(false) @map("is_outside_repair")
+  externalWorkshop      String?   @map("external_workshop")
+  externalMechanicName  String?   @map("external_mechanic_name")
+  externalMechanicPhone String?   @map("external_mechanic_phone")
+  description           String
+  paymentMode           String    @map("payment_mode") // 'Cash' | 'Cheque'
+  bankName              String?   @map("bank_name")
+  isDeleted             Boolean   @default(false) @map("is_deleted")
+  deletedAt             DateTime? @map("deleted_at")
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@index([vehicleId, isDeleted])
+  @@map("refurbishment_entries")
+}
+
+model GeneralExpenseVoucher {
+  id          String    @id @default(cuid())
+  voucherNo   String    @unique @map("voucher_no")
+  voucherDate DateTime  @map("voucher_date")
+  category    String
+  payee       String
+  amount      Decimal   @db.Decimal(14, 2)
+  paymentMode String    @map("payment_mode") // 'Cash' | 'Cheque'
+  bankName    String?   @map("bank_name")
+  vehicleId   String?   @map("vehicle_id")
+  description String
+  isDeleted   Boolean   @default(false) @map("is_deleted")
+  deletedAt   DateTime? @map("deleted_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
+
+  vehicle Vehicle? @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId, isDeleted])
+  @@map("general_expense_vouchers")
+}
+
+// ---------------------------------------------------------------------------
+// 5. CRM Leads
+// ---------------------------------------------------------------------------
+
+model CrmLead {
+  id               String    @id @default(cuid())
+  name             String
+  phone            String
+  source           String
+  stage            String    @default("lead_generation")
+  budget           Decimal   @default(0.00) @db.Decimal(14, 2)
+  nextFollowUpDate DateTime  @map("next_follow_up_date")
+  visitDate        DateTime? @map("visit_date")
+  assignedTo       String    @map("assigned_to")
+  notes            String    @default("")
+  isDeleted        Boolean   @default(false) @map("is_deleted")
+  deletedAt        DateTime? @map("deleted_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  interestedVehicles LeadInterestedVehicle[]
+  deals              FinalDeal[]
+  referenceRecords   ReferenceRecord[]
+
+  @@index([stage, nextFollowUpDate, isDeleted])
+  @@map("crm_leads")
+}
+
+model LeadInterestedVehicle {
+  id        String   @id @default(cuid())
+  leadId    String   @map("lead_id")
+  vehicleId String   @map("vehicle_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  lead    CrmLead @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  vehicle Vehicle @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+
+  @@unique([leadId, vehicleId])
+  @@index([vehicleId])
+  @@map("lead_interested_vehicles")
+}
+
+// ---------------------------------------------------------------------------
+// 6. Final Deals, Split Payments, Bank Loan & Buyer Ownership Transfer
+// ---------------------------------------------------------------------------
+
+model FinalDeal {
+  id                 String    @id @default(cuid())
+  vehicleId          String    @map("vehicle_id")
+  leadId             String?   @map("lead_id")
+  invoiceNumber      String    @unique @map("invoice_number")
+  dealDate           DateTime  @map("deal_date")
+  buyerName          String    @map("buyer_name")
+  buyerPhone         String    @map("buyer_phone")
+  buyerPan           String    @map("buyer_pan")
+  buyerAadhaar       String    @map("buyer_aadhaar")
+  buyerAddress       String    @map("buyer_address")
+  agreedSellingPrice Decimal   @map("agreed_selling_price") @db.Decimal(14, 2)
+  discount           Decimal   @default(0.00) @db.Decimal(14, 2)
+  gstRate            Decimal   @default(18.00) @map("gst_rate") @db.Decimal(5, 2)
+  appliedGstAmount   Decimal?  @map("applied_gst_amount") @db.Decimal(14, 2)
+  tokenAmount        Decimal   @default(0.00) @map("token_amount") @db.Decimal(14, 2)
+  isFinanced         Boolean   @default(false) @map("is_financed")
+  isDeleted          Boolean   @default(false) @map("is_deleted")
+  deletedAt          DateTime? @map("deleted_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  vehicle           Vehicle                 @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  lead              CrmLead?                @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  paymentEntries    DealPaymentEntry[]
+  bankLoan          BankLoanDetail?
+  ownershipTransfer BuyerOwnershipTransfer?
+
+  @@index([dealDate, isDeleted])
+  @@index([vehicleId, isDeleted])
+  @@map("final_deals")
+}
+
+model DealPaymentEntry {
+  id        String    @id @default(cuid())
+  dealId    String    @map("deal_id")
+  mode      String    // 'Cash' | 'UPI' | 'Netbanking' | 'Bank Transfer' | 'Cheque' | 'Card'
+  amount    Decimal   @db.Decimal(14, 2)
+  reference String?
+  isDeleted Boolean   @default(false) @map("is_deleted")
+  deletedAt DateTime? @map("deleted_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  deal FinalDeal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@index([dealId, isDeleted])
+  @@map("deal_payment_entries")
+}
+
+model BankLoanDetail {
+  id             String    @id @default(cuid())
+  dealId         String    @unique @map("deal_id")
+  bankName       String    @map("bank_name")
+  loanAmount     Decimal   @map("loan_amount") @db.Decimal(14, 2)
+  downPayment    Decimal   @map("down_payment") @db.Decimal(14, 2)
+  sanctionStatus String    @map("sanction_status") // 'Applied' | 'Sanctioned' | 'Disbursed'
+  dsaName        String    @map("dsa_name")
+  loanRefNo      String    @map("loan_ref_no")
+  isDeleted      Boolean   @default(false) @map("is_deleted")
+  deletedAt      DateTime? @map("deleted_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  deal FinalDeal @relation(fields: [dealId], references: [id], onDelete: Cascade)
+
+  @@map("bank_loan_details")
+}
+
+model BuyerOwnershipTransfer {
+  id               String    @id @default(cuid())
+  dealId           String    @unique @map("deal_id")
+  status           String    @default("not_started") // 'not_started' | 'rto_submitted' | 'in_process' | 'transferred'
+  rtoApplicationNo String    @default("") @map("rto_application_no")
+  rtoOffice        String    @default("") @map("rto_office")
+  submittedDate    String    @default("") @map("submitted_date")
+  completedDate    String?   @map("completed_date")
+  notes            String    @default("")
+  fileId           String?   @map("file_id")
+  isDeleted        Boolean   @default(false) @map("is_deleted")
+  deletedAt        DateTime? @map("deleted_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+  updatedAt        DateTime  @updatedAt @map("updated_at")
+
+  deal FinalDeal   @relation(fields: [dealId], references: [id], onDelete: Cascade)
+  file StoredFile? @relation("BuyerTransferFile", fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([status, isDeleted])
+  @@map("buyer_ownership_transfers")
+}
+
+// ---------------------------------------------------------------------------
+// 7. Compliance & References (RTO, Insurance, Reference Records)
+// ---------------------------------------------------------------------------
+
+model ReferenceRecord {
+  id              String    @id @default(cuid())
+  rfCode          String    @unique @map("rf_code")
+  referrerName    String    @map("referrer_name")
+  referrerPhone   String    @map("referrer_phone")
+  context         String    // 'Purchase Sourcing' | 'Buyer Referral'
+  linkedVehicleId String?   @map("linked_vehicle_id")
+  linkedLeadId    String?   @map("linked_lead_id")
+  referralFee     Decimal   @map("referral_fee") @db.Decimal(14, 2)
+  status          String    @default("Pending") // 'Pending' | 'Paid'
+  recordDate      DateTime  @map("record_date")
+  notes           String    @default("")
+  fileId          String?   @map("file_id")
+  isDeleted       Boolean   @default(false) @map("is_deleted")
+  deletedAt       DateTime? @map("deleted_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+  updatedAt       DateTime  @updatedAt @map("updated_at")
+
+  linkedVehicle Vehicle?    @relation(fields: [linkedVehicleId], references: [id], onDelete: SetNull)
+  linkedLead    CrmLead?    @relation(fields: [linkedLeadId], references: [id], onDelete: SetNull)
+  file          StoredFile? @relation("ReferenceFile", fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([status, isDeleted])
+  @@index([linkedVehicleId, isDeleted])
+  @@map("reference_records")
+}
+
+model RtoWorkItem {
+  id            String    @id @default(cuid())
+  vehicleId     String    @map("vehicle_id")
+  workType      String    @map("work_type")
+  rtoOffice     String    @map("rto_office")
+  rtoAgentName  String    @map("rto_agent_name")
+  govtFee       Decimal   @map("govt_fee") @db.Decimal(14, 2)
+  serviceCharge Decimal   @map("service_charge") @db.Decimal(14, 2)
+  status        String    @default("Pending") // 'Pending' | 'Submitted' | 'Completed'
+  submittedDate DateTime  @map("submitted_date")
+  notes         String    @default("")
+  fileId        String?   @map("file_id")
+  isDeleted     Boolean   @default(false) @map("is_deleted")
+  deletedAt     DateTime? @map("deleted_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  vehicle Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  file    StoredFile? @relation("RtoFile", fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId, status, isDeleted])
+  @@map("rto_work_items")
+}
+
+model InsuranceWorkItem {
+  id            String    @id @default(cuid())
+  vehicleId     String    @map("vehicle_id")
+  workType      String    @map("work_type")
+  insurer       String
+  policyNumber  String    @map("policy_number")
+  expiryDate    DateTime  @map("expiry_date")
+  premiumAmount Decimal   @map("premium_amount") @db.Decimal(14, 2)
+  status        String    @default("Pending") // 'Pending' | 'In Progress' | 'Active'
+  notes         String    @default("")
+  fileId        String?   @map("file_id")
+  isDeleted     Boolean   @default(false) @map("is_deleted")
+  deletedAt     DateTime? @map("deleted_at")
+  createdAt     DateTime  @default(now()) @map("created_at")
+  updatedAt     DateTime  @updatedAt @map("updated_at")
+
+  vehicle Vehicle     @relation(fields: [vehicleId], references: [id], onDelete: Cascade)
+  file    StoredFile? @relation("InsuranceFile", fields: [fileId], references: [id], onDelete: SetNull)
+
+  @@index([vehicleId, status, isDeleted])
+  @@map("insurance_work_items")
+}
+
+// ---------------------------------------------------------------------------
+// 8. Audit Logs
+// ---------------------------------------------------------------------------
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?  @map("user_id")
+  action    String   // 'create' | 'update' | 'soft_delete' | 'approval' | 'login'
+  entity    String   // 'vehicle' | 'refurbishment' | 'deal' | 'staff' | 'auth' | etc.
+  entityId  String?  @map("entity_id")
+  details   Json?
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@index([entity, entityId])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
